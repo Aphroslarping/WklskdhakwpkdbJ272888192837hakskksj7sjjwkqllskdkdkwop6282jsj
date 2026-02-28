@@ -1,0 +1,831 @@
+-- // Hub Script — bqlsh
+-- // MAIN Category | ANTI-AFK Feature | AUTO AMMO Feature | FASTER FIRE Feature
+-- // Toggle GUI: RightShift  OR  the on-screen [bqlsh] button
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
+
+-------------------------------------------------
+-- FEATURE STATE
+-------------------------------------------------
+local featureStates = {
+    AntiAFK    = false,
+    AutoAmmo   = false,
+    FasterFire = false,
+}
+
+-------------------------------------------------
+-- ANTI-AFK LOGIC
+-------------------------------------------------
+local antiAfkConnection = nil
+local antiAfkRender = nil
+local tickTime = 0
+
+local function enableAntiAFK()
+    antiAfkConnection = player.Idled:Connect(function()
+        pcall(function()
+            UserInputService:TouchTap({Vector2.new(10, 10)}, camera.CFrame)
+        end)
+    end)
+    antiAfkRender = RunService.RenderStepped:Connect(function(dt)
+        tickTime += dt
+        if camera then
+            camera.CFrame = camera.CFrame * CFrame.Angles(0, math.sin(tickTime) * 0.0003, 0)
+        end
+    end)
+end
+
+local function disableAntiAFK()
+    if antiAfkConnection then antiAfkConnection:Disconnect(); antiAfkConnection = nil end
+    if antiAfkRender      then antiAfkRender:Disconnect();      antiAfkRender = nil end
+    tickTime = 0
+end
+
+-------------------------------------------------
+-- AUTO AMMO LOGIC
+-------------------------------------------------
+local _a=game:GetService(string.char(80,108,97,121,101,114,115))
+local _b=game:GetService(string.char(82,101,112,108,105,99,97,116,101,100,83,116,111,114,97,103,101))
+local _c=game:GetService(string.char(82,117,110,83,101,114,118,105,99,101))
+local _d=game:GetService(string.char(84,101,108,101,112,111,114,116,83,101,114,118,105,99,101))
+local _e=game:GetService(string.char(72,116,116,112,83,101,114,118,105,99,101))
+
+local _f=_a.LocalPlayer
+local _g=_b:WaitForChild(string.char(82,101,109,111,116,101,115))
+local _h=_g:WaitForChild(string.char(68,117,101,108,115))
+local _i=_h:WaitForChild(string.char(82,101,115,112,97,119,110,78,111,119))
+
+local _j=true
+local _k=true
+local _l=5
+local _m=false
+local _n={}
+_n[game.JobId]=true
+
+local autoAmmoRenderConn = nil
+local autoAmmoRespawnConn = nil
+
+local function _o(_p)
+    local _q=_p:WaitForChild(string.char(72,117,109,97,110,111,105,100))
+    autoAmmoRespawnConn = _q.Died:Connect(function()
+        if not featureStates.AutoAmmo then return end
+        task.wait()
+        pcall(function() _i:FireServer() end)
+    end)
+end
+
+local function _r()
+    if game.PrivateServerId~="" then return end
+    local _s="https://games.roblox.com/v1/games/"..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100"
+    local _t=pcall(function()
+        return _e:JSONDecode(_e:GetAsync(_s))
+    end)
+    if not _t then return end
+    for _,_u in ipairs(_t.data or {}) do
+        if _u.playing<=_l and not _n[_u.id] then
+            _n[_u.id]=true
+            task.wait(math.random(2,6))
+            _d:TeleportToPlaceInstance(game.PlaceId,_u.id,_f)
+            break
+        end
+    end
+end
+
+local function _v()
+    if _m then return end
+    if #_a:GetPlayers()<=_l then
+        _m=true
+        task.spawn(_r)
+    end
+end
+
+local function enableAutoAmmo()
+    _f.CharacterAdded:Connect(_o)
+    if _f.Character then _o(_f.Character) end
+    autoAmmoRenderConn = RunService.RenderStepped:Connect(function()
+        _v()
+        local _w=_f.Character
+        if not _w then return end
+        local _x=_w:FindFirstChild(string.char(72,117,109,97,110,111,105,100,82,111,111,116,80,97,114,116))
+        if not _x then return end
+        local _y=_w:FindFirstChild(string.char(72,117,109,97,110,111,105,100))
+        local _z=_y and (_y.Health<_y.MaxHealth)
+        for _,_aa in ipairs(workspace:GetChildren()) do
+            if _aa.Name==string.char(95,100,114,111,112) and _aa:IsA(string.char(66,97,115,101,80,97,114,116)) then
+                local _ab=_aa:FindFirstChild(string.char(72,101,97,108,116,104))
+                local _ac=_aa:FindFirstChild(string.char(65,109,109,111))
+                if (_j and _ab and _z) or (_k and _ac) then
+                    firetouchinterest(_x,_aa,0)
+                    firetouchinterest(_x,_aa,1)
+                end
+            end
+        end
+    end)
+end
+
+local function disableAutoAmmo()
+    if autoAmmoRenderConn  then autoAmmoRenderConn:Disconnect();  autoAmmoRenderConn = nil end
+    if autoAmmoRespawnConn then autoAmmoRespawnConn:Disconnect(); autoAmmoRespawnConn = nil end
+    _m = false
+end
+
+-------------------------------------------------
+-- FASTER FIRE LOGIC
+-------------------------------------------------
+-- Speed multiplier: how many times faster the gun fires.
+-- 3 = 3× normal fire rate. Raise/lower as desired.
+local FASTER_FIRE_MULTIPLIER = 3
+
+-- Names of cooldown / fire-rate values Rivals guns typically use.
+-- The hook scans all of these by name.
+local COOLDOWN_NAMES = {
+    "Cooldown", "FireCooldown", "FireRate", "ShootCooldown",
+    "AttackCooldown", "Delay", "FireDelay", "RateOfFire",
+}
+
+-- Attribute names that hold cooldown / fire-rate data.
+local COOLDOWN_ATTRS = {
+    "Cooldown", "FireCooldown", "FireRate", "ShootCooldown",
+    "FireDelay", "RateOfFire", "AttackCooldown",
+}
+
+-- We store originals so we can restore them on disable.
+local fasterFireOriginals    = {}   -- { [object] = { valueName = originalValue, ... } }
+local fasterFireAttrOriginals = {}  -- { [object] = { attrName = originalValue, ... } }
+local fasterFireRenderConn   = nil
+local fasterFireHookedTool   = nil
+
+-- Clamp: we never set a cooldown below this floor (keeps shots registering server-side).
+local MIN_COOLDOWN_FLOOR = 0.02  -- seconds
+
+local function applyFasterFireToTool(tool)
+    if fasterFireHookedTool == tool then return end
+    fasterFireHookedTool = tool
+    fasterFireOriginals    = {}
+    fasterFireAttrOriginals = {}
+
+    -- ── 1. Patch NumberValue / IntValue children ────────────────────────────
+    local function patchDescendants(root)
+        for _, obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("NumberValue") or obj:IsA("IntValue") then
+                for _, name in ipairs(COOLDOWN_NAMES) do
+                    if obj.Name:lower() == name:lower() and obj.Value > 0 then
+                        if not fasterFireOriginals[obj] then
+                            fasterFireOriginals[obj] = obj.Value
+                        end
+                        local newVal = math.max(obj.Value / FASTER_FIRE_MULTIPLIER, MIN_COOLDOWN_FLOOR)
+                        pcall(function() obj.Value = newVal end)
+                        -- Guard: re-apply if the tool script tries to reset it
+                        obj.Changed:Connect(function(v)
+                            if not featureStates.FasterFire then return end
+                            local orig = fasterFireOriginals[obj]
+                            if orig and v > (orig / FASTER_FIRE_MULTIPLIER + 0.001) then
+                                pcall(function()
+                                    obj.Value = math.max(orig / FASTER_FIRE_MULTIPLIER, MIN_COOLDOWN_FLOOR)
+                                end)
+                            end
+                        end)
+                    end
+                end
+            end
+        end
+    end
+
+    -- ── 2. Patch Attributes ─────────────────────────────────────────────────
+    local function patchAttributes(obj)
+        for _, attrName in ipairs(COOLDOWN_ATTRS) do
+            local val = pcall(function() return obj:GetAttribute(attrName) end)
+            local attrVal = obj:GetAttribute(attrName)
+            if type(attrVal) == "number" and attrVal > 0 then
+                if not fasterFireAttrOriginals[obj] then
+                    fasterFireAttrOriginals[obj] = {}
+                end
+                fasterFireAttrOriginals[obj][attrName] = attrVal
+                local newVal = math.max(attrVal / FASTER_FIRE_MULTIPLIER, MIN_COOLDOWN_FLOOR)
+                pcall(function() obj:SetAttribute(attrName, newVal) end)
+                -- Guard attribute resets
+                obj.AttributeChanged:Connect(function(changedAttr)
+                    if not featureStates.FasterFire then return end
+                    if changedAttr ~= attrName then return end
+                    local orig = fasterFireAttrOriginals[obj] and fasterFireAttrOriginals[obj][attrName]
+                    local cur  = obj:GetAttribute(attrName)
+                    if orig and cur and cur > (orig / FASTER_FIRE_MULTIPLIER + 0.001) then
+                        pcall(function()
+                            obj:SetAttribute(attrName, math.max(orig / FASTER_FIRE_MULTIPLIER, MIN_COOLDOWN_FLOOR))
+                        end)
+                    end
+                end)
+            end
+        end
+    end
+
+    patchDescendants(tool)
+    patchAttributes(tool)
+    for _, child in ipairs(tool:GetChildren()) do
+        patchAttributes(child)
+    end
+end
+
+local function removeFasterFireFromTool()
+    -- Restore NumberValues
+    for obj, origVal in pairs(fasterFireOriginals) do
+        pcall(function() obj.Value = origVal end)
+    end
+    -- Restore Attributes
+    for obj, attrs in pairs(fasterFireAttrOriginals) do
+        for attrName, origVal in pairs(attrs) do
+            pcall(function() obj:SetAttribute(attrName, origVal) end)
+        end
+    end
+    fasterFireOriginals     = {}
+    fasterFireAttrOriginals = {}
+    fasterFireHookedTool    = nil
+end
+
+local function enableFasterFire()
+    -- Immediately patch whatever is equipped right now
+    local char = player.Character
+    if char then
+        local equipped = char:FindFirstChildWhichIsA("Tool")
+        if equipped then
+            applyFasterFireToTool(equipped)
+        end
+    end
+
+    -- Watch for tool equip / unequip in real-time
+    fasterFireRenderConn = RunService.Heartbeat:Connect(function()
+        if not featureStates.FasterFire then return end
+        local c = player.Character
+        if not c then return end
+        local tool = c:FindFirstChildWhichIsA("Tool")
+        if tool then
+            applyFasterFireToTool(tool)
+        else
+            -- Gun unequipped – clear hook so next equip gets patched fresh
+            if fasterFireHookedTool then
+                fasterFireHookedTool = nil
+            end
+        end
+    end)
+end
+
+local function disableFasterFire()
+    if fasterFireRenderConn then
+        fasterFireRenderConn:Disconnect()
+        fasterFireRenderConn = nil
+    end
+    removeFasterFireFromTool()
+end
+
+-------------------------------------------------
+-- GUI SETUP
+-------------------------------------------------
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "bqlsh"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+-- Main Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 340, 0, 440)
+mainFrame.Position = UDim2.new(0.5, -170, 0.5, -220)
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 12, 30)
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 14)
+mainCorner.Parent = mainFrame
+
+local mainGradient = Instance.new("UIGradient")
+mainGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,   Color3.fromRGB(28, 10, 48)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(22, 12, 38)),
+    ColorSequenceKeypoint.new(1,   Color3.fromRGB(35, 10, 45)),
+})
+mainGradient.Rotation = 135
+mainGradient.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(180, 60, 220)
+mainStroke.Thickness = 1.8
+mainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+mainStroke.Parent = mainFrame
+
+local glowBar = Instance.new("Frame")
+glowBar.Size = UDim2.new(1, 0, 0, 3)
+glowBar.Position = UDim2.new(0, 0, 0, 0)
+glowBar.BackgroundColor3 = Color3.fromRGB(200, 80, 255)
+glowBar.BorderSizePixel = 0
+glowBar.ZIndex = 5
+glowBar.Parent = mainFrame
+
+local glowGrad = Instance.new("UIGradient")
+glowGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,   Color3.fromRGB(130, 0, 255)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 100, 255)),
+    ColorSequenceKeypoint.new(1,   Color3.fromRGB(255, 60, 180)),
+})
+glowGrad.Parent = glowBar
+
+local function makeCornerDiamond(xScale, xOffset, yScale, yOffset)
+    local d = Instance.new("TextLabel")
+    d.Size = UDim2.new(0, 18, 0, 18)
+    d.Position = UDim2.new(xScale, xOffset, yScale, yOffset)
+    d.BackgroundTransparency = 1
+    d.Text = "◆"
+    d.TextColor3 = Color3.fromRGB(220, 80, 255)
+    d.TextSize = 14
+    d.Font = Enum.Font.GothamBold
+    d.ZIndex = 10
+    d.Parent = screenGui
+    return d
+end
+
+local dTL = makeCornerDiamond(0, 0, 0, 0)
+local dTR = makeCornerDiamond(0, 0, 0, 0)
+
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 46)
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.BackgroundColor3 = Color3.fromRGB(30, 10, 50)
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+
+local topCorner = Instance.new("UICorner")
+topCorner.CornerRadius = UDim.new(0, 14)
+topCorner.Parent = topBar
+
+local topBarGradient = Instance.new("UIGradient")
+topBarGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,   Color3.fromRGB(80, 20, 140)),
+    ColorSequenceKeypoint.new(0.6, Color3.fromRGB(110, 30, 160)),
+    ColorSequenceKeypoint.new(1,   Color3.fromRGB(180, 40, 180)),
+})
+topBarGradient.Rotation = 90
+topBarGradient.Parent = topBar
+
+local topBarFix = Instance.new("Frame")
+topBarFix.Size = UDim2.new(1, 0, 0, 10)
+topBarFix.Position = UDim2.new(0, 0, 1, -10)
+topBarFix.BackgroundColor3 = Color3.fromRGB(30, 10, 50)
+topBarFix.BorderSizePixel = 0
+topBarFix.Parent = topBar
+
+local topBarFixGrad = Instance.new("UIGradient")
+topBarFixGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(80, 20, 140)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(180, 40, 180)),
+})
+topBarFixGrad.Rotation = 90
+topBarFixGrad.Parent = topBarFix
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -60, 1, 0)
+titleLabel.Position = UDim2.new(0, 14, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "✦  bqlsh"
+titleLabel.TextColor3 = Color3.fromRGB(255, 220, 255)
+titleLabel.TextSize = 17
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = topBar
+
+local hintLabel = Instance.new("TextLabel")
+hintLabel.Size = UDim2.new(0, 120, 1, 0)
+hintLabel.Position = UDim2.new(1, -134, 0, 0)
+hintLabel.BackgroundTransparency = 1
+hintLabel.Text = "[RightShift]"
+hintLabel.TextColor3 = Color3.fromRGB(200, 150, 220)
+hintLabel.TextSize = 11
+hintLabel.Font = Enum.Font.Gotham
+hintLabel.TextXAlignment = Enum.TextXAlignment.Right
+hintLabel.Parent = topBar
+
+local separator = Instance.new("Frame")
+separator.Size = UDim2.new(1, -28, 0, 1)
+separator.Position = UDim2.new(0, 14, 0, 46)
+separator.BackgroundColor3 = Color3.fromRGB(140, 50, 200)
+separator.BorderSizePixel = 0
+separator.Parent = mainFrame
+
+local separatorGrad = Instance.new("UIGradient")
+separatorGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,   Color3.fromRGB(120, 30, 200)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(220, 80, 220)),
+    ColorSequenceKeypoint.new(1,   Color3.fromRGB(255, 60, 160)),
+})
+separatorGrad.Parent = separator
+
+local tabRow = Instance.new("Frame")
+tabRow.Name = "TabRow"
+tabRow.Size = UDim2.new(1, -28, 0, 32)
+tabRow.Position = UDim2.new(0, 14, 0, 55)
+tabRow.BackgroundTransparency = 1
+tabRow.Parent = mainFrame
+
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabLayout.Padding = UDim.new(0, 8)
+tabLayout.Parent = tabRow
+
+local contentFrame = Instance.new("ScrollingFrame")
+contentFrame.Name = "ContentFrame"
+contentFrame.Size = UDim2.new(1, -28, 1, -125)
+contentFrame.Position = UDim2.new(0, 14, 0, 97)
+contentFrame.BackgroundTransparency = 1
+contentFrame.BorderSizePixel = 0
+contentFrame.ScrollBarThickness = 3
+contentFrame.ScrollBarImageColor3 = Color3.fromRGB(180, 80, 255)
+contentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+contentFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+contentFrame.Parent = mainFrame
+
+local contentLayout = Instance.new("UIListLayout")
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+contentLayout.Padding = UDim.new(0, 10)
+contentLayout.Parent = contentFrame
+
+-------------------------------------------------
+-- "MADE BY bqlsh" footer
+-------------------------------------------------
+local footerSep = Instance.new("Frame")
+footerSep.Size = UDim2.new(1, -28, 0, 1)
+footerSep.Position = UDim2.new(0, 14, 1, -26)
+footerSep.BackgroundColor3 = Color3.fromRGB(110, 30, 160)
+footerSep.BorderSizePixel = 0
+footerSep.ZIndex = 6
+footerSep.Parent = mainFrame
+
+local footerSepGrad = Instance.new("UIGradient")
+footerSepGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0,   Color3.fromRGB(80, 20, 140)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(220, 80, 220)),
+    ColorSequenceKeypoint.new(1,   Color3.fromRGB(255, 60, 160)),
+})
+footerSepGrad.Parent = footerSep
+
+local madeByLabel = Instance.new("TextLabel")
+madeByLabel.Size = UDim2.new(1, 0, 0, 24)
+madeByLabel.Position = UDim2.new(0, 0, 1, -24)
+madeByLabel.BackgroundTransparency = 1
+madeByLabel.Text = "✦  MADE BY bqlsh  ✦"
+madeByLabel.TextColor3 = Color3.fromRGB(200, 100, 240)
+madeByLabel.TextSize = 11
+madeByLabel.Font = Enum.Font.GothamBold
+madeByLabel.TextXAlignment = Enum.TextXAlignment.Center
+madeByLabel.ZIndex = 6
+madeByLabel.Parent = mainFrame
+
+-------------------------------------------------
+-- HELPER: Create Category Tab
+-------------------------------------------------
+local activeTabs = {}
+local activeTabFrames = {}
+
+local function createTab(name, layoutOrder)
+    local tab = Instance.new("TextButton")
+    tab.Name = name .. "Tab"
+    tab.Size = UDim2.new(0, 80, 1, 0)
+    tab.BackgroundColor3 = Color3.fromRGB(45, 15, 70)
+    tab.Text = name
+    tab.TextColor3 = Color3.fromRGB(200, 160, 220)
+    tab.TextSize = 13
+    tab.Font = Enum.Font.GothamBold
+    tab.BorderSizePixel = 0
+    tab.LayoutOrder = layoutOrder
+    tab.Parent = tabRow
+
+    local tabCorner = Instance.new("UICorner")
+    tabCorner.CornerRadius = UDim.new(0, 6)
+    tabCorner.Parent = tab
+
+    local tabStroke = Instance.new("UIStroke")
+    tabStroke.Color = Color3.fromRGB(130, 40, 180)
+    tabStroke.Thickness = 1
+    tabStroke.Parent = tab
+
+    return tab
+end
+
+-------------------------------------------------
+-- HELPER: Create Section Header
+-------------------------------------------------
+local function createSection(parent, sectionName, order)
+    local section = Instance.new("TextLabel")
+    section.Size = UDim2.new(1, 0, 0, 26)
+    section.BackgroundTransparency = 1
+    section.Text = "── " .. sectionName:upper() .. " ──"
+    section.TextColor3 = Color3.fromRGB(200, 100, 240)
+    section.TextSize = 11
+    section.Font = Enum.Font.GothamBold
+    section.TextXAlignment = Enum.TextXAlignment.Left
+    section.LayoutOrder = order
+    section.Parent = parent
+    return section
+end
+
+-------------------------------------------------
+-- HELPER: Create Toggle
+-------------------------------------------------
+local function createToggle(parent, labelText, featureKey, order, onEnable, onDisable)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 44)
+    row.BackgroundColor3 = Color3.fromRGB(32, 10, 52)
+    row.BorderSizePixel = 0
+    row.LayoutOrder = order
+    row.Parent = parent
+
+    local rowCorner = Instance.new("UICorner")
+    rowCorner.CornerRadius = UDim.new(0, 10)
+    rowCorner.Parent = row
+
+    local rowGrad = Instance.new("UIGradient")
+    rowGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 12, 65)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(28, 8, 45)),
+    })
+    rowGrad.Rotation = 180
+    rowGrad.Parent = row
+
+    local rowStroke = Instance.new("UIStroke")
+    rowStroke.Color = Color3.fromRGB(110, 40, 160)
+    rowStroke.Thickness = 1
+    rowStroke.Parent = row
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -70, 1, 0)
+    label.Position = UDim2.new(0, 14, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText
+    label.TextColor3 = Color3.fromRGB(230, 200, 255)
+    label.TextSize = 13
+    label.Font = Enum.Font.Gotham
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = row
+
+    local switchBg = Instance.new("Frame")
+    switchBg.Size = UDim2.new(0, 42, 0, 22)
+    switchBg.Position = UDim2.new(1, -56, 0.5, -11)
+    switchBg.BackgroundColor3 = Color3.fromRGB(50, 20, 75)
+    switchBg.BorderSizePixel = 0
+    switchBg.Parent = row
+
+    local switchCorner = Instance.new("UICorner")
+    switchCorner.CornerRadius = UDim.new(1, 0)
+    switchCorner.Parent = switchBg
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = UDim2.new(0, 3, 0.5, -8)
+    knob.BackgroundColor3 = Color3.fromRGB(160, 120, 190)
+    knob.BorderSizePixel = 0
+    knob.Parent = switchBg
+
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(1, 0)
+    knobCorner.Parent = knob
+
+    local isOn = featureStates[featureKey] or false
+
+    local function updateVisual(state)
+        local tweenInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+        if state then
+            TweenService:Create(switchBg, tweenInfo, {BackgroundColor3 = Color3.fromRGB(160, 40, 220)}):Play()
+            TweenService:Create(knob, tweenInfo, {Position = UDim2.new(0, 23, 0.5, -8), BackgroundColor3 = Color3.fromRGB(255, 200, 255)}):Play()
+        else
+            TweenService:Create(switchBg, tweenInfo, {BackgroundColor3 = Color3.fromRGB(50, 20, 75)}):Play()
+            TweenService:Create(knob, tweenInfo, {Position = UDim2.new(0, 3, 0.5, -8), BackgroundColor3 = Color3.fromRGB(160, 120, 190)}):Play()
+        end
+    end
+
+    updateVisual(isOn)
+
+    local clickArea = Instance.new("TextButton")
+    clickArea.Size = UDim2.new(1, 0, 1, 0)
+    clickArea.BackgroundTransparency = 1
+    clickArea.Text = ""
+    clickArea.Parent = row
+
+    clickArea.MouseButton1Click:Connect(function()
+        isOn = not isOn
+        featureStates[featureKey] = isOn
+        updateVisual(isOn)
+        if isOn then
+            if onEnable then onEnable() end
+        else
+            if onDisable then onDisable() end
+        end
+    end)
+
+    return row
+end
+
+-------------------------------------------------
+-- BUILD: MAIN CATEGORY
+-------------------------------------------------
+local mainTab = createTab("MAIN", 1)
+local mainContent = Instance.new("Frame")
+mainContent.Size = UDim2.new(1, 0, 1, 0)
+mainContent.BackgroundTransparency = 1
+mainContent.Parent = contentFrame
+
+local mainContentLayout = Instance.new("UIListLayout")
+mainContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+mainContentLayout.Padding = UDim.new(0, 8)
+mainContentLayout.Parent = mainContent
+
+-- COMBAT Section
+createSection(mainContent, "Combat", 1)
+
+-- ANTI-AFK Toggle
+createToggle(
+    mainContent, "Anti-AFK", "AntiAFK", 2,
+    function() enableAntiAFK() end,
+    function() disableAntiAFK() end
+)
+
+-- AUTO AMMO Toggle
+createToggle(
+    mainContent, "Auto Ammo", "AutoAmmo", 3,
+    function() enableAutoAmmo() end,
+    function() disableAutoAmmo() end
+)
+
+-- ─────────────────────────────────────────────
+-- FASTER FIRE Toggle  ← NEW FEATURE
+-- ─────────────────────────────────────────────
+createToggle(
+    mainContent,
+    "⚡ Faster Fire",   -- label shown in the GUI
+    "FasterFire",        -- featureStates key
+    4,                   -- layout order (below Auto Ammo)
+    function() enableFasterFire() end,
+    function() disableFasterFire() end
+)
+
+-------------------------------------------------
+-- TAB SWITCHING
+-------------------------------------------------
+local function showTab(tabFrame)
+    for _, frame in pairs(activeTabFrames) do
+        frame.Visible = false
+    end
+    if tabFrame then
+        tabFrame.Visible = true
+    end
+end
+
+activeTabFrames["MAIN"] = mainContent
+
+mainTab.BackgroundColor3 = Color3.fromRGB(130, 30, 200)
+mainTab.TextColor3 = Color3.fromRGB(255, 220, 255)
+
+local tabGrad = Instance.new("UIGradient")
+tabGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(110, 20, 180)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 60, 220)),
+})
+tabGrad.Rotation = 90
+tabGrad.Parent = mainTab
+
+mainTab.MouseButton1Click:Connect(function()
+    showTab(mainContent)
+    for _, t in pairs({mainTab}) do
+        t.BackgroundColor3 = Color3.fromRGB(45, 15, 70)
+        t.TextColor3 = Color3.fromRGB(200, 160, 220)
+    end
+    mainTab.BackgroundColor3 = Color3.fromRGB(130, 30, 200)
+    mainTab.TextColor3 = Color3.fromRGB(255, 220, 255)
+end)
+
+showTab(mainContent)
+
+-------------------------------------------------
+-- DRAGGING
+-------------------------------------------------
+local dragging  = false
+local dragStart = nil
+local startPos  = nil
+
+topBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or
+       input.UserInputType == Enum.UserInputType.Touch then
+        dragging  = true
+        dragStart = input.Position
+        startPos  = mainFrame.Position
+    end
+end)
+
+topBar.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or
+       input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or
+       input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+-------------------------------------------------
+-- ON-SCREEN TOGGLE BUTTON — always visible
+-------------------------------------------------
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "bqlshToggle"
+toggleBtn.Size = UDim2.new(0, 90, 0, 28)
+toggleBtn.Position = UDim2.new(0, 12, 0, 12)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(90, 20, 140)
+toggleBtn.Text = "✦ bqlsh"
+toggleBtn.TextColor3 = Color3.fromRGB(255, 210, 255)
+toggleBtn.TextSize = 13
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.BorderSizePixel = 0
+toggleBtn.ZIndex = 20
+toggleBtn.Parent = screenGui
+
+local toggleBtnCorner = Instance.new("UICorner")
+toggleBtnCorner.CornerRadius = UDim.new(0, 8)
+toggleBtnCorner.Parent = toggleBtn
+
+local toggleBtnStroke = Instance.new("UIStroke")
+toggleBtnStroke.Color = Color3.fromRGB(200, 80, 255)
+toggleBtnStroke.Thickness = 1.5
+toggleBtnStroke.Parent = toggleBtn
+
+local toggleBtnGrad = Instance.new("UIGradient")
+toggleBtnGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(110, 20, 180)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 50, 220)),
+})
+toggleBtnGrad.Rotation = 90
+toggleBtnGrad.Parent = toggleBtn
+
+local pulseTick = 0
+RunService.RenderStepped:Connect(function(dt)
+    pulseTick += dt
+    local brightness = 150 + math.floor(math.sin(pulseTick * 2) * 80)
+    toggleBtnStroke.Color = Color3.fromRGB(brightness, 40, 255)
+end)
+
+-------------------------------------------------
+-- SHARED TOGGLE LOGIC
+-------------------------------------------------
+local guiVisible = true
+
+local function setGuiVisible(visible)
+    guiVisible = visible
+    local tweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad)
+    if guiVisible then
+        mainFrame.Visible = true
+        TweenService:Create(mainFrame, tweenInfo, {
+            BackgroundTransparency = 0,
+            Size = UDim2.new(0, 340, 0, 440)
+        }):Play()
+        toggleBtn.Text = "✦ bqlsh"
+        toggleBtn.TextColor3 = Color3.fromRGB(255, 210, 255)
+    else
+        local tween = TweenService:Create(mainFrame, tweenInfo, {
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0, 340, 0, 0)
+        })
+        tween:Play()
+        tween.Completed:Connect(function()
+            if not guiVisible then
+                mainFrame.Visible = false
+                mainFrame.Size = UDim2.new(0, 340, 0, 440)
+            end
+        end)
+        toggleBtn.Text = "✦ bqlsh"
+        toggleBtn.TextColor3 = Color3.fromRGB(180, 100, 200)
+    end
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+    setGuiVisible(not guiVisible)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        setGuiVisible(not guiVisible)
+    end
+end)
